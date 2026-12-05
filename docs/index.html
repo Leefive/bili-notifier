@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B站更新通知控制台</title>
+<style>
+  :root { --blue:#1E3A5F; --red:#C41E3A; --gold:#D4AF37; --line:#e3e8ef; --bg:#f5f7fa; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:"Microsoft YaHei","PingFang SC",sans-serif; background:var(--bg); color:#24292f; }
+  header { background:var(--blue); color:#fff; padding:18px 24px; }
+  header h1 { font-size:20px; letter-spacing:1px; }
+  header p { font-size:12px; opacity:.75; margin-top:4px; }
+  main { max-width:860px; margin:0 auto; padding:20px 16px 60px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:16px; }
+  .card h2 { font-size:15px; color:var(--blue); margin-bottom:12px; border-left:4px solid var(--gold); padding-left:8px; }
+  label { display:block; font-size:13px; color:#57606a; margin:10px 0 4px; }
+  input[type=text], input[type=password], input[type=number] {
+    width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font-size:14px;
+  }
+  button { background:var(--blue); color:#fff; border:none; border-radius:6px; padding:8px 18px; font-size:14px; cursor:pointer; }
+  button:hover { opacity:.88; }
+  button.ghost { background:#fff; color:var(--blue); border:1px solid var(--blue); }
+  button.danger { background:var(--red); }
+  .row { display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; }
+  .row > div { flex:1; min-width:180px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { padding:9px 10px; border-bottom:1px solid var(--line); text-align:left; }
+  th { background:#f0f3f7; color:var(--blue); font-weight:600; }
+  .tabs { display:flex; gap:4px; margin:18px 0 14px; border-bottom:2px solid var(--line); }
+  .tabs button { background:none; color:#57606a; border:none; padding:10px 18px; font-size:15px; border-bottom:3px solid transparent; }
+  .tabs button.active { color:var(--blue); font-weight:700; border-bottom-color:var(--red); }
+  .tab-pane { display:none; } .tab-pane.active { display:block; }
+  .msg { padding:10px 12px; border-radius:6px; font-size:13px; margin:10px 0; display:none; }
+  .msg.ok { display:block; background:#e6f4ea; color:#137333; }
+  .msg.err { display:block; background:#fdecea; color:var(--red); }
+  .status-success { color:#137333; } .status-failed, .status-error { color:var(--red); }
+  .muted { color:#77808a; font-size:12px; }
+  .pill { display:inline-block; background:#eef2f7; color:var(--blue); border-radius:10px; padding:1px 10px; font-size:12px; margin-left:6px; }
+  ol, ul { padding-left:20px; font-size:14px; line-height:1.9; }
+  code { background:#eef1f4; padding:1px 6px; border-radius:4px; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>B站 up 主更新通知 · 控制台</h1>
+  <p>数据存储在你的 GitHub 仓库中 · 检测由 GitHub Actions 定时执行（每 10 分钟）</p>
+</header>
+<main>
+
+  <div class="card">
+    <h2>连接配置（首次使用填写，保存在本机浏览器）</h2>
+    <div class="row">
+      <div><label>GitHub 用户名 / 仓库名</label><input type="text" id="cfgRepo" placeholder="例如 Leefive/bili-data"></div>
+      <div><label>访问令牌 PAT（Contents 读写权限）</label><input type="password" id="cfgToken" placeholder="ghp_... 或 github_pat_..."></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <div style="flex:0"><button id="btnSave">保存配置</button></div>
+      <div style="flex:0"><button class="ghost" id="btnClear">清除本机保存的配置</button></div>
+    </div>
+    <div id="connMsg" class="msg"></div>
+    <p class="muted" style="margin-top:8px">令牌只存放在你自己浏览器里，不会上传到任何第三方。不知道怎么获取令牌？看下方「使用帮助」。</p>
+  </div>
+
+  <div class="tabs">
+    <button class="active" data-tab="follows">关注管理</button>
+    <button data-tab="history">更新记录</button>
+    <button data-tab="help">使用帮助</button>
+  </div>
+
+  <div id="tab-follows" class="tab-pane active">
+    <div class="card">
+      <h2>关注列表 <span class="pill" id="followCount">0</span></h2>
+      <div class="row">
+        <div style="flex:0"><input type="number" id="newUid" placeholder="输入 up 主 UID（纯数字）" style="width:260px"></div>
+        <div style="flex:0"><button id="btnAdd">添加关注</button></div>
+        <div style="flex:0"><button class="ghost" id="btnRefresh">刷新</button></div>
+      </div>
+      <div id="followMsg" class="msg"></div>
+      <p class="muted" style="margin:6px 0 10px">昵称由后台首次检测时自动补齐；新添加的 up 主在下一次检测（≤10 分钟）后生效，并推送最新一条视频验证通道。</p>
+      <table id="followTable">
+        <thead><tr><th>UID</th><th>昵称</th><th>添加时间</th><th>操作</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="tab-history" class="tab-pane">
+    <div class="card">
+      <h2>最近更新记录 <span class="pill" id="histCount">0</span></h2>
+      <div class="row"><div style="flex:0"><button class="ghost" id="btnHistRefresh">刷新记录</button></div></div>
+      <div id="histMsg" class="msg"></div>
+      <table id="histTable">
+        <thead><tr><th>时间</th><th>up 主</th><th>事件</th><th>视频 / 详情</th><th>状态</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="tab-help" class="tab-pane">
+    <div class="card">
+      <h2>使用帮助</h2>
+      <ol>
+        <li><b>获取访问令牌（PAT）</b>：GitHub 右上角头像 → Settings → 左侧最底部 Developer settings →
+          Personal access tokens → <b>Fine-grained tokens</b> → Generate new token。
+          Repository access 选「Only select repositories」并勾选本项目仓库；
+          Permissions → Repository permissions → <b>Contents 设为 Read and write</b>；
+          有效期到期后需重新生成并回来更新。生成后复制粘贴到上方配置框。</li>
+        <li><b>添加关注</b>：在「关注管理」输入 up 主 UID（space.bilibili.com/<b>12345</b> 中间那串数字），点添加。</li>
+        <li><b>后台运行情况</b>：仓库页面 → Actions 标签 → 「B站更新检测」，可查看每次运行日志，
+          也可点 Run workflow 手动触发一次立即检测。</li>
+        <li><b>密钥配置（一次即可）</b>：仓库 Settings → Secrets and variables → Actions，配置
+          <code>SMTP_USER</code>（发件邮箱）、<code>SMTP_PASS</code>（SMTP 授权码）、<code>MAIL_TO</code>（收件邮箱），
+          以及可选的 <code>BILI_COOKIE</code>（B站登录 cookie，强烈建议配置，否则视频检测易被风控拦截）。</li>
+        <li><b>B站 cookie 过期了怎么办</b>：浏览器登录 B站 → F12 → Network → 刷新 → 点任意 api.bilibili.com
+          请求 → 请求头里复制整段 Cookie → 到仓库 Secrets 里更新 <code>BILI_COOKIE</code> 即可，无需改代码。</li>
+        <li><b>改检测频率</b>：编辑仓库里 <code>.github/workflows/check.yml</code> 的 cron 行（铅笔图标在线编辑，保存即生效）。</li>
+        <li><b>在线版地址</b>：本页面已发布到 GitHub Pages，<b>官方地址只有这一个</b>：
+          <code>https://leefive.github.io/bili-notifier/</code>
+          令牌只填在官方地址打开的页面里，警惕任何人发来的相似网址（仿冒页面会偷令牌）。</li>
+        <li><b>令牌安全</b>：建议给本页面单独生成一把 fine-grained 令牌（仅本仓库 + Contents Read and write），
+          与其他用途分开；万一异常随时到 GitHub 上 Revoke 换新。令牌保存在你自己浏览器，不经过任何第三方。</li>
+        <li><b>注意事项</b>：长期不用 GitHub 时（60 天无任何活动），定时任务会被 GitHub 自动暂停，回仓库点一次 Run workflow 即可恢复。</li>
+      </ol>
+    </div>
+  </div>
+</main>
+
+<script>
+const LS_KEY = "biliui_config";
+let cfg = JSON.parse(localStorage.getItem(LS_KEY) || "{}");
+let fileShas = {};
+
+function $(id){ return document.getElementById(id); }
+function showMsg(id, text, ok){ const el = $(id); el.textContent = text; el.className = "msg " + (ok ? "ok" : "err"); }
+function clearMsg(id){ const el = $(id); el.className = "msg"; el.textContent = ""; }
+
+// ---- 配置 ----
+function loadCfgForm(){ $("cfgRepo").value = cfg.repo || ""; $("cfgToken").value = cfg.token || ""; }
+$("btnSave").onclick = () => {
+  const repo = $("cfgRepo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "");
+  const token = $("cfgToken").value.trim();
+  if (!repo.includes("/") || !token) { showMsg("connMsg", "请填写完整的 用户名/仓库名 和令牌", false); return; }
+  cfg = { repo, token };
+  localStorage.setItem(LS_KEY, JSON.stringify(cfg));
+  showMsg("connMsg", "配置已保存到本机", true);
+  loadAll();
+};
+$("btnClear").onclick = () => { localStorage.removeItem(LS_KEY); cfg = {}; loadCfgForm(); clearMsg("connMsg"); };
+
+function checkCfg(){
+  if (!cfg.repo || !cfg.token) { showMsg("connMsg", "请先在上方填写并保存连接配置", false); return false; }
+  return true;
+}
+
+// ---- GitHub Contents API ----
+function b64encode(str){
+  const bytes = new TextEncoder().encode(str);
+  let bin = ""; bytes.forEach(b => bin += String.fromCharCode(b));
+  return btoa(bin);
+}
+function b64decode(b64){
+  const bin = atob(b64.replace(/\n/g, ""));
+  return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+}
+async function ghGet(path){
+  const url = `https://api.github.com/repos/${cfg.repo}/contents/${path}?ref=main&t=${Date.now()}`;
+  // no-store 必须：GitHub GET 响应默认浏览器缓存 60 秒，后端每 10 分钟提交一次，
+  // 缓存窗口内重试拿到的仍是旧指纹，409 三连败全栽在这里
+  const resp = await fetch(url, { cache: "no-store", headers: { "Authorization": "Bearer " + cfg.token, "Accept": "application/vnd.github+json" } });
+  if (resp.status === 404) return null;
+  if (!resp.ok) throw new Error("GitHub API " + resp.status + "：" + (await resp.json()).message);
+  const data = await resp.json();
+  return { sha: data.sha, obj: JSON.parse(b64decode(data.content)) };
+}
+// 读最新内容 → 修改 → 写回；若机器人恰好在中间提交过（409 指纹冲突），自动取最新重试。
+// mutate(obj) 返回 false 表示无需修改（如 UID 已存在），跳过写入。
+async function modifyJson(path, mutate, message){
+  for (let attempt = 1; attempt <= 5; attempt++){
+    const data = await ghGet(path);
+    const obj = data ? data.obj : {};
+    const sha = data ? data.sha : undefined;
+    if (mutate(obj) === false) return false;
+    const url = `https://api.github.com/repos/${cfg.repo}/contents/${path}`;
+    const body = { message: message + " [skip ci]", content: b64encode(JSON.stringify(obj, null, 2)), branch: "main" };
+    if (sha) body.sha = sha;
+    const resp = await fetch(url, { method: "PUT", headers: { "Authorization": "Bearer " + cfg.token, "Accept": "application/vnd.github+json", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (resp.status === 409 && attempt < 5) {           // 机器人刚改过，稍候取最新指纹重写
+      await new Promise(r => setTimeout(r, 900 * attempt));
+      continue;
+    }
+    if (!resp.ok) throw new Error("GitHub API " + resp.status + "：" + (await resp.json()).message);
+    const out = await resp.json();
+    fileShas[path] = out.content.sha;
+    return true;
+  }
+}
+
+// ---- 关注管理 ----
+async function loadFollows(){
+  if (!checkCfg()) return;
+  clearMsg("followMsg");
+  try {
+    const data = await ghGet("data/follows.json");
+    const follows = data ? data.obj.follows : [];
+    fileShas["data/follows.json"] = data ? data.sha : undefined;
+    $("followCount").textContent = follows.length;
+    const tbody = $("followTable").querySelector("tbody");
+    tbody.innerHTML = "";
+    follows.forEach(up => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${up.uid}</td><td>${up.name || '<span class="muted">待后台补齐</span>'}</td><td class="muted">${up.added_at || "-"}</td><td><button class="danger" data-uid="${up.uid}">删除</button></td>`;
+      tbody.appendChild(tr);
+    });
+    tbody.querySelectorAll("button[data-uid]").forEach(btn => {
+      btn.onclick = () => deleteFollow(Number(btn.dataset.uid));
+    });
+  } catch (e) { showMsg("followMsg", "读取失败：" + e.message, false); }
+}
+$("btnAdd").onclick = async () => {
+  if (!checkCfg()) return;
+  const uid = Number($("newUid").value);
+  if (!uid || uid <= 0) { showMsg("followMsg", "请输入有效的 UID（纯数字）", false); return; }
+  try {
+    const changed = await modifyJson("data/follows.json", doc => {
+      doc.follows = doc.follows || [];
+      if (doc.follows.some(u => Number(u.uid) === uid)) return false;  // 已存在，不写入
+      doc.follows.push({ uid, name: "", added_at: new Date().toLocaleString("zh-CN") });
+    }, "添加关注 UID " + uid);
+    if (changed === false) { showMsg("followMsg", "该 UID 已在关注列表中", false); return; }
+    $("newUid").value = "";
+    showMsg("followMsg", "已添加 UID " + uid + "，下一次检测（≤10分钟）自动生效并推送验证邮件", true);
+    loadFollows();
+  } catch (e) { showMsg("followMsg", "添加失败：" + e.message, false); }
+};
+async function deleteFollow(uid){
+  if (!confirm("确定取消关注 UID " + uid + " 吗？")) return;
+  try {
+    await modifyJson("data/follows.json", doc => {
+      doc.follows = (doc.follows || []).filter(u => Number(u.uid) !== uid);
+    }, "取消关注 UID " + uid);
+    showMsg("followMsg", "已删除 UID " + uid, true);
+    loadFollows();
+  } catch (e) { showMsg("followMsg", "删除失败：" + e.message, false); }
+}
+$("btnRefresh").onclick = loadFollows;
+
+// ---- 更新记录 ----
+async function loadHistory(){
+  if (!checkCfg()) return;
+  clearMsg("histMsg");
+  try {
+    const data = await ghGet("data/history.json");
+    const hist = data ? (data.obj.histories || data.obj) : [];
+    fileShas["data/history.json"] = data ? data.sha : undefined;
+    $("histCount").textContent = hist.length;
+    const tbody = $("histTable").querySelector("tbody");
+    tbody.innerHTML = "";
+    hist.slice().reverse().forEach(h => {
+      const tr = document.createElement("tr");
+      const detail = h.event === "检测失败" ? (h.detail || "") : `<a href="${h.url || "#"}" target="_blank">${h.title || ""}</a>`;
+      tr.innerHTML = `<td class="muted">${h.time || ""}</td><td>${h.name || h.uid}</td><td>${h.event || ""}</td><td>${detail}</td><td class="status-${h.status}">${h.status || ""}</td>`;
+      tbody.appendChild(tr);
+    });
+  } catch (e) { showMsg("histMsg", "读取失败：" + e.message, false); }
+}
+$("btnHistRefresh").onclick = loadHistory;
+
+// ---- 标签页 ----
+document.querySelectorAll(".tabs button").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".tabs button").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    $("tab-" + btn.dataset.tab).classList.add("active");
+  };
+});
+
+function loadAll(){ loadFollows(); loadHistory(); }
+loadCfgForm();
+if (cfg.repo && cfg.token) loadAll();
+</script>
+</body>
+</html>

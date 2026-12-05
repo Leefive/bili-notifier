@@ -1,0 +1,63 @@
+name: B站更新检测
+ 
+on:
+  schedule:
+    # 每 10 分钟一次。检测跑在公开仓（Actions 免费），数据存私有仓，不受私有仓额度限制。
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}   # 允许在 Actions 页面手动触发测试
+ 
+permissions:
+  contents: read   # 公开仓只读即可；数据回写走 DATA_REPO_TOKEN
+ 
+concurrency:
+  group: bili-check
+  cancel-in-progress: false   # 上一次没跑完就等它，不并发
+ 
+env:
+  DATA_REPO: Leefive/bili-data   # 私有数据仓名（如改名同步改这里）
+ 
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+ 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+ 
+      - name: 安装依赖
+        run: pip install --quiet -r requirements.txt
+ 
+      - name: 从私有数据仓拉取最新状态
+        run: |
+          git clone "https://x-access-token:${{ secrets.DATA_REPO_TOKEN }}@github.com/${{ env.DATA_REPO }}.git" data-repo
+          mkdir -p data
+          cp data-repo/data/*.json data/
+          echo "已取回：$(ls data/*.json | tr '\n' ' ')"
+ 
+      - name: 检测新视频并发送通知
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}    # 可选：SMTP 服务器，默认 smtp.qq.com
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}    # 可选：端口，默认 465
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          BILI_COOKIE: ${{ secrets.BILI_COOKIE }}   # 可选：B站登录 cookie，降低风控
+        run: python scripts/run_check.py
+ 
+      - name: 状态回写到私有数据仓
+        run: |
+          cp data/*.json data-repo/data/
+          cd data-repo
+          git config user.name "bili-notifier-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          if git diff --cached --quiet; then
+            echo "状态无变化，跳过提交"
+          else
+            git commit -m "chore: 更新检测状态 [skip ci]"
+            git push || { sleep 5; git pull --rebase origin main; git push; }
+          fi
